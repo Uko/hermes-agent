@@ -757,6 +757,29 @@ def _context_files_part(agent: Any, ctx_len: Optional[int], soul_loaded: bool) -
     can reject Hermes's bundled AGENTS.md."""
     if agent.skip_context_files:
         return []
+    backend = (_pb._tenv_read('TERMINAL_ENV') or 'local').strip().lower()
+    if backend in _pb._REMOTE_TERMINAL_BACKENDS or _pb._plugin_backend_is_remote(backend):
+        from agent.safe_worker_policy import safe_worker_enabled
+        from tools.hosted_tool_policy import host_feature_enabled
+        if safe_worker_enabled() or not host_feature_enabled('context_files'):
+            return []
+        task_id = getattr(agent, '_current_task_id', None)
+        tools = getattr(agent, 'valid_tool_names', None) or set()
+        if task_id and tools.intersection({'terminal', 'read_file', 'search_files', 'write_file', 'patch'}):
+            try:
+                from agent.context_backend import filesystem_for_agent
+                fs, cwd = filesystem_for_agent(agent)
+                return [_pb.build_context_files_prompt(
+                    cwd=cwd, skip_soul=soul_loaded, context_length=ctx_len,
+                    allow_install_tree_fallback=agent.platform in ('cli', 'tui'),
+                    home_override=_agent_home(agent), fs=fs)]
+            except Exception:
+                logger.warning('Backend project context discovery failed; host files will not be used', exc_info=True)
+        if not soul_loaded:
+            soul = _pb.load_soul_md(ctx_len, home_override=_agent_home(agent))
+            if soul:
+                return ['# Project Context\n\nThe following project context files have been loaded and should be followed:\n\n' + soul]
+        return []
     launch_artifact = getattr(agent, "_context_cwd_is_launch_artifact", False)
     cwd = resolve_context_cwd(include_session_override=not launch_artifact)
     return [_pb.build_context_files_prompt(

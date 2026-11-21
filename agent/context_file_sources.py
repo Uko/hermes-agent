@@ -60,7 +60,7 @@ def _loaded_status(content: str, rendered_len: int, max_chars: int, user_authore
 
 def list_context_file_sources(
     cwd: Optional[str] = None, context_length: Optional[int] = None, allow_install_tree_fallback: bool = False,
-    home_override: Path | None = None, skip_soul: bool = False,
+    home_override: Path | None = None, skip_soul: bool = False, fs=None,
 ) -> list[dict[str, Any]]:
     """One dict per context file Hermes considered, in the builder's priority order.
 
@@ -68,16 +68,16 @@ def list_context_file_sources(
     unless *allow_install_tree_fallback*). Keys: ``label``, ``path``, ``chars``, ``est_tokens``, ``loaded``
     and ``status`` ∈ loaded / truncated / flagged / shadowed / blocked / empty / unreadable / skipped / suppressed.
     """
-    cwd_path = _pb._context_cwd_path(cwd)
+    cwd_path = fs.resolve(Path(cwd)) if fs is not None and cwd is not None else _pb._context_cwd_path(cwd)
     max_chars = _pb._get_context_file_max_chars(context_length)
-    suppressed = cwd_path is not None and _pb._project_context_suppressed(cwd, cwd_path, allow_install_tree_fallback)
+    suppressed = fs is None and cwd_path is not None and _pb._project_context_suppressed(cwd, cwd_path, allow_install_tree_fallback)
     sources: list[dict[str, Any]] = []
     winner: Optional[str] = None
-    for kind, label, path, content in _pb.discover_context_files(cwd_path) if cwd_path is not None else ():
+    for kind, label, path, content in _pb.discover_context_files(cwd_path, fs) if cwd_path is not None else ():
         if content is None:  # refused by containment; stat would follow the link to the refused target
             content, status = "", "skipped"
         elif not content:
-            status = _empty_status(path)
+            status = fs.empty_status(path) if fs is not None else _empty_status(path)
         elif suppressed:
             status = "suppressed"
         elif winner in (None, kind):
@@ -104,6 +104,17 @@ def context_file_sources_for_agent(agent: Any) -> list[dict[str, Any]]:
     (session cwd, install-tree policy per platform, the agent's own profile home)."""
     if getattr(agent, "skip_context_files", False):
         return []
+    backend = (_pb._tenv_read('TERMINAL_ENV') or 'local').strip().lower()
+    if backend in _pb._REMOTE_TERMINAL_BACKENDS or _pb._plugin_backend_is_remote(backend):
+        from agent.context_backend import filesystem_for_agent
+        from agent.system_prompt import _agent_home
+        ctx_len = getattr(getattr(agent, 'context_compressor', None), 'context_length', None)
+        try:
+            fs, cwd = filesystem_for_agent(agent)
+            return list_context_file_sources(cwd=cwd, fs=fs, home_override=_agent_home(agent),
+                                             context_length=ctx_len if isinstance(ctx_len, int) else None)
+        except Exception:
+            return [_entry('Backend project context (discovery unavailable)', Path('.'), '', 'unreadable')]
     from agent.runtime_cwd import resolve_context_cwd
     from agent.system_prompt import _agent_home
     launch_artifact = getattr(agent, "_context_cwd_is_launch_artifact", False)

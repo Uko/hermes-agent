@@ -1,0 +1,97 @@
+"""Filesystem access for project context through a task's terminal backend."""
+from __future__ import annotations
+
+import shlex
+from pathlib import Path
+
+from tools.file_operations import ShellFileOperations
+
+
+class BackendContextFiles:
+    """Filesystem primitives; selection and rendering remain in prompt_builder."""
+
+    def __init__(self, ops):
+        self.ops = ops
+        self._results = {}
+
+    def _run(self, command):
+        if command in self._results:
+            return self._results[command]
+        result = self.ops._exec(command, timeout=15)
+        if result.cwd_error:
+            raise RuntimeError(result.cwd_error)
+        self._results[command] = result
+        return result
+
+    def _test(self, operator, path):
+        return self._run(f'test {operator} {shlex.quote(str(path))}').exit_code == 0
+
+    def exists(self, path):
+        return self._test('-e', path)
+
+    def is_file(self, path):
+        return self._test('-f', path)
+
+    def is_dir(self, path):
+        return self._test('-d', path)
+
+    def empty_status(self, path):
+        return 'empty' if self.is_file(path) and not self._test('-s', path) else 'unreadable'
+
+    def resolve(self, path):
+        result = self._run(f'realpath -- {shlex.quote(str(path))}')
+        if result.exit_code != 0 or not result.stdout.strip().startswith('/'):
+            raise RuntimeError('cannot resolve backend context path')
+        return Path(result.stdout.strip())
+
+    def glob(self, directory, pattern):
+        command = f'for f in {shlex.quote(str(directory))}/{pattern}; do [ -e "$f" ] && printf "%s\\n" "$f"; done; :'
+        result = self._run(command)
+        if result.exit_code != 0:
+            raise RuntimeError('cannot list backend context files')
+        return [Path(line) for line in result.stdout.splitlines()]
+
+    def containment_root(self, anchor, directory):
+        result = self._run('printf "%s" "$HOME"')
+        if result.exit_code != 0 or not result.stdout.strip().startswith('/'):
+            return directory
+        home = self.resolve(Path(result.stdout.strip()))
+        return directory if home.is_relative_to(anchor) else anchor
+
+    def read_context(self, path, root):
+        if not self.exists(path):
+            return ''
+        target = self.resolve(path)
+        if root is not None and not target.is_relative_to(root):
+            return None
+        from agent.file_safety import get_read_block_error
+        if get_read_block_error(str(target), path_is_resolved=True) is not None:
+            return None
+        data, error = self.ops._read_exact_bytes(str(target))
+        if error is not None or data is None:
+            return ''
+        try:
+            return data.decode('utf-8-sig').strip()
+        except UnicodeDecodeError:
+            return ''
+
+
+def discover_backend_files(env, cwd):
+    from agent.prompt_builder import discover_context_files
+    return discover_context_files(Path(cwd), BackendContextFiles(ShellFileOperations(env)))
+
+
+def filesystem_for_agent(agent):
+    from tools.file_tools import _get_file_ops, _resolve_base_dir
+
+    task_id = getattr(agent, '_current_task_id', None)
+    if not task_id:
+        raise RuntimeError('no active task identity for backend context')
+    return BackendContextFiles(_get_file_ops(task_id)), str(_resolve_base_dir(task_id))
+
+
+def discover_for_agent(agent):
+    from agent.prompt_builder import discover_context_files
+
+    fs, cwd = filesystem_for_agent(agent)
+    return discover_context_files(Path(cwd), fs)
