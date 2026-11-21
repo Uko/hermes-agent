@@ -19,6 +19,19 @@ def test_discovers_in_backend_and_refuses_symlink_escape(tmp_path):
     assert all(content != "private secret" for _, _, _, content in results)
 
 
+def test_backend_failure_is_logged_and_reported(monkeypatch, caplog):
+    from types import SimpleNamespace
+    from agent import context_backend, context_file_sources, prompt_builder
+
+    monkeypatch.setattr(prompt_builder, '_tenv_read', lambda name: 'docker')
+    def fail(agent):
+        raise RuntimeError('backend unavailable')
+    monkeypatch.setattr(context_backend, 'filesystem_for_agent', fail)
+    result = context_file_sources.context_file_sources_for_agent(SimpleNamespace())
+    assert result[0]['status'] == 'unreadable'
+    assert any(record.exc_info and record.exc_info[0] is RuntimeError for record in caplog.records)
+
+
 def test_backend_read_policy_does_not_resolve_target_on_host(monkeypatch, tmp_path):
     from agent.file_safety import get_read_block_error
     import tools.environments.sandbox_scope as scope

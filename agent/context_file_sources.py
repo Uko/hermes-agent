@@ -14,12 +14,15 @@ here, and the AGENTS.md directory-chain cap (applied to the merged chain after p
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from agent import prompt_builder as _pb
 from agent.model_metadata import estimate_tokens_rough
+
+logger = logging.getLogger(__name__)
 
 # status -> (glyph, note shown after the token count; "" = none)
 _STATUS_DISPLAY = {
@@ -114,6 +117,7 @@ def context_file_sources_for_agent(agent: Any) -> list[dict[str, Any]]:
             return list_context_file_sources(cwd=cwd, fs=fs, home_override=_agent_home(agent),
                                              context_length=ctx_len if isinstance(ctx_len, int) else None)
         except Exception:
+            logger.warning("Backend context discovery failed", exc_info=True)
             return [_entry('Backend project context (discovery unavailable)', Path('.'), '', 'unreadable')]
     from agent.runtime_cwd import resolve_context_cwd
     from agent.system_prompt import _agent_home
