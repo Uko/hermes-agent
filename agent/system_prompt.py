@@ -87,7 +87,12 @@ def _tui_embedded_pane_clarifier(hint: str) -> str:
 def _plugin_session_info(agent: Any) -> dict[str, str]:
     """Return immutable-at-render-time metadata exposed to prompt sections."""
     try:
-        cwd = str(resolve_context_cwd() or "")
+        backend = (_pb._tenv_read('TERMINAL_ENV') or 'local').strip().lower()
+        if backend in _pb._REMOTE_TERMINAL_BACKENDS or _pb._plugin_backend_is_remote(backend):
+            from agent.runtime_cwd import scoped_session_cwd, scope_terminal_cwd
+            cwd = scoped_session_cwd() or scope_terminal_cwd().strip()
+        else:
+            cwd = str(resolve_context_cwd() or "")
     except Exception:
         cwd = ""
     info = {k: str(getattr(agent, k, None) or "") for k in ("session_id", "model", "provider", "platform")}
