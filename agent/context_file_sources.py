@@ -109,8 +109,10 @@ def context_file_sources_for_agent(agent: Any) -> list[dict[str, Any]]:
         return []
     backend = (_pb._tenv_read('TERMINAL_ENV') or 'local').strip().lower()
     if backend in _pb._REMOTE_TERMINAL_BACKENDS or _pb._plugin_backend_is_remote(backend):
-        from agent.context_backend import filesystem_for_agent
+        from agent.context_backend import backend_context_allowed, filesystem_for_agent
         from agent.system_prompt import _agent_home
+        if not backend_context_allowed(agent):
+            return []
         ctx_len = getattr(getattr(agent, 'context_compressor', None), 'context_length', None)
         try:
             fs, cwd = filesystem_for_agent(agent)

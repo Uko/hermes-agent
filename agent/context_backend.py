@@ -24,7 +24,10 @@ class BackendContextFiles:
         return result
 
     def _test(self, operator, path):
-        return self._run(f'test {operator} {shlex.quote(str(path))}').exit_code == 0
+        result = self._run(f'test {operator} {shlex.quote(str(path))}')
+        if result.exit_code not in (0, 1):
+            raise RuntimeError('backend filesystem check failed')
+        return result.exit_code == 0
 
     def exists(self, path):
         return self._test('-e', path)
@@ -102,6 +105,19 @@ class BackendContextFiles:
 def discover_backend_files(env, cwd):
     from agent.prompt_builder import discover_context_files
     return discover_context_files(Path(cwd), BackendContextFiles(ShellFileOperations(env)))
+
+
+def backend_context_allowed(agent):
+    """Apply the same task and policy gates to prompt and diagnostic discovery."""
+    from agent.safe_worker_policy import safe_worker_enabled
+    from tools.hosted_tool_policy import host_feature_enabled
+    tools = getattr(agent, 'valid_tool_names', None) or set()
+    return bool(
+        not safe_worker_enabled()
+        and host_feature_enabled('context_files')
+        and getattr(agent, '_current_task_id', None)
+        and tools.intersection({'terminal', 'read_file', 'search_files', 'write_file', 'patch'})
+    )
 
 
 def filesystem_for_agent(agent):

@@ -5,6 +5,29 @@ from tools.environments.local import LocalEnvironment
 from tools.file_operations import ShellFileOperations
 
 
+def test_backend_transport_failure_is_not_treated_as_missing():
+    import pytest
+    from types import SimpleNamespace
+    from agent.context_backend import BackendContextFiles
+
+    ops = SimpleNamespace(_exec=lambda *args, **kwargs: SimpleNamespace(
+        cwd_error=None, exit_code=255, stdout='connection lost'))
+    with pytest.raises(RuntimeError):
+        BackendContextFiles(ops).exists('/workspace/AGENTS.md')
+
+
+def test_manifest_does_not_access_backend_without_workspace_tools(monkeypatch):
+    from types import SimpleNamespace
+    from agent import context_backend, context_file_sources, prompt_builder
+
+    monkeypatch.setattr(prompt_builder, '_tenv_read', lambda name: 'docker')
+    calls = []
+    monkeypatch.setattr(context_backend, 'filesystem_for_agent', lambda agent: calls.append(agent))
+    agent = SimpleNamespace(_current_task_id='task', valid_tool_names=set())
+    context_file_sources.context_file_sources_for_agent(agent)
+    assert calls == []
+
+
 def test_context_discovery_uses_common_agent_filesystem(monkeypatch):
     from types import SimpleNamespace
     from agent import context_backend, filesystem
@@ -38,7 +61,8 @@ def test_backend_failure_is_logged_and_reported(monkeypatch, caplog):
     def fail(agent):
         raise RuntimeError('backend unavailable')
     monkeypatch.setattr(context_backend, 'filesystem_for_agent', fail)
-    result = context_file_sources.context_file_sources_for_agent(SimpleNamespace())
+    result = context_file_sources.context_file_sources_for_agent(
+        SimpleNamespace(_current_task_id='task', valid_tool_names={'terminal'}))
     assert result[0]['status'] == 'unreadable'
     assert any(record.exc_info and record.exc_info[0] is RuntimeError for record in caplog.records)
 
