@@ -5,6 +5,41 @@ from tools.environments.local import LocalEnvironment
 from tools.file_operations import ShellFileOperations
 
 
+def test_context_read_without_base64_uses_shell_fallback(monkeypatch, tmp_path):
+    from agent.context_backend import BackendContextFiles
+
+    path = tmp_path / 'AGENTS.md'
+    path.write_text('shell without base64')
+    ops = ShellFileOperations(LocalEnvironment(cwd=str(tmp_path)))
+    original_exec = ops._exec
+    def without_base64(command, **kwargs):
+        return original_exec(command.replace('base64 <&3', 'nonexistent-base64 <&3'), **kwargs)
+    monkeypatch.setattr(ops, '_exec', without_base64)
+    original = ops._has_command
+    monkeypatch.setattr(ops, '_has_command', lambda name: False if name == 'base64' else original(name))
+    assert BackendContextFiles(ops).read_context(path, tmp_path) == 'shell without base64'
+
+
+def test_context_refuses_file_swapped_after_policy_check(monkeypatch, tmp_path):
+    from agent import context_backend, file_safety
+
+    project = tmp_path / 'project'
+    project.mkdir()
+    rule = project / 'AGENTS.md'
+    rule.write_text('safe')
+    secret = tmp_path / 'outside'
+    secret.write_text('outside-secret')
+    original = file_safety.get_read_block_error
+    def swap_after_check(path, **kwargs):
+        result = original(path, **kwargs)
+        rule.unlink()
+        rule.symlink_to(secret)
+        return result
+    monkeypatch.setattr(file_safety, 'get_read_block_error', swap_after_check)
+    fs = context_backend.BackendContextFiles(ShellFileOperations(LocalEnvironment(cwd=str(project))))
+    assert fs.read_context(rule, project) != 'outside-secret'
+
+
 def test_backend_transport_failure_is_not_treated_as_missing():
     import pytest
     from types import SimpleNamespace

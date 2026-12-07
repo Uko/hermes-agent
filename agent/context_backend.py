@@ -84,6 +84,35 @@ class BackendContextFiles:
             raise OSError('backend file read failed')
         return data
 
+    def _read_checked_context(self, target):
+        """Read the validated target through one descriptor when procfs is available."""
+        arg = shlex.quote(str(target))
+        if not self.is_dir('/proc/self/fd'):
+            return self.ops._read_exact_bytes(str(target))
+        # Check the opened descriptor rather than reopening the approved pathname.
+        # The initial test avoids ordinary FIFO opens. A swap to a FIFO during
+        # open still depends on the backend's command timeout and cleanup.
+        use_base64 = self.ops._has_command('base64')
+        encoder = 'base64' if use_base64 else 'od -An -v -tx1'
+        body = (f'if [ -f {arg} ] && exec 3< {arg} && '
+                f'[ -f /proc/self/fd/3 ] && '
+                f'[ "$(realpath -- /proc/self/fd/3)" = {arg} ]; '
+                f'then {encoder} <&3; else false; fi')
+        segments, status, result = self.ops._fenced_read(body, 'wc -c < /proc/self/fd/3; exec 3<&-')
+        if status != 0 or segments is None:
+            return None, result
+        if use_base64:
+            data = self.ops._decode_base64_sample(segments[0])
+        else:
+            from tools.file_operations import _strip_terminal_fence_leaks
+            try:
+                data = bytes.fromhex(''.join(_strip_terminal_fence_leaks(segments[0]).split()))
+            except ValueError:
+                data = None
+        if data is None or not self.ops._matches_size(data, segments[1]):
+            return None, result
+        return data, None
+
     def read_context(self, path, root):
         if not self.exists(path):
             return ''
@@ -93,7 +122,7 @@ class BackendContextFiles:
         from agent.file_safety import get_read_block_error
         if get_read_block_error(str(target), path_is_resolved=True) is not None:
             return None
-        data, error = self.ops._read_exact_bytes(str(target))
+        data, error = self._read_checked_context(target)
         if error is not None or data is None:
             return ''
         try:
