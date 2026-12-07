@@ -58,6 +58,29 @@ class BackendContextFiles:
         home = self.resolve(Path(result.stdout.strip()))
         return directory if home.is_relative_to(anchor) else anchor
 
+    def read_bytes(self, path, *, max_bytes):
+        """Read bytes through the task backend, bounded by the caller's limit.
+
+        This is a low-level operation, not the file tool's permission or
+        redaction layer; callers must apply their own policy before disclosure.
+        """
+        from tools.file_operations import _TooLarge
+        if max_bytes < 0:
+            raise ValueError('max_bytes must be non-negative')
+        size, status = self.ops._probe_regular_file(str(path))
+        if status == 'missing':
+            raise FileNotFoundError(str(path))
+        if status != 'ok':
+            raise OSError(f'backend file unavailable: {status}')
+        if size > max_bytes:
+            raise ValueError('file exceeds max_bytes')
+        data, error = self.ops._read_exact_bytes(str(path), max_bytes=max_bytes)
+        if isinstance(error, _TooLarge):
+            raise ValueError('file exceeds max_bytes')
+        if error is not None or data is None:
+            raise OSError('backend file read failed')
+        return data
+
     def read_context(self, path, root):
         if not self.exists(path):
             return ''
@@ -82,12 +105,13 @@ def discover_backend_files(env, cwd):
 
 
 def filesystem_for_agent(agent):
-    from tools.file_tools import _get_file_ops, _resolve_base_dir
+    from agent.filesystem import agent_filesystem
+    from tools.file_tools import _resolve_base_dir
 
     task_id = getattr(agent, '_current_task_id', None)
     if not task_id:
         raise RuntimeError('no active task identity for backend context')
-    return BackendContextFiles(_get_file_ops(task_id)), str(_resolve_base_dir(task_id))
+    return agent_filesystem(agent), str(_resolve_base_dir(task_id))
 
 
 def discover_for_agent(agent):

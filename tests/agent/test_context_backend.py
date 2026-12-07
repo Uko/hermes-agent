@@ -5,6 +5,17 @@ from tools.environments.local import LocalEnvironment
 from tools.file_operations import ShellFileOperations
 
 
+def test_context_discovery_uses_common_agent_filesystem(monkeypatch):
+    from types import SimpleNamespace
+    from agent import context_backend, filesystem
+    from tools import file_tools
+    fs = object()
+    agent = SimpleNamespace(_current_task_id='task')
+    monkeypatch.setattr(filesystem, 'agent_filesystem', lambda subject: fs if subject is agent else None)
+    monkeypatch.setattr(file_tools, '_resolve_base_dir', lambda task_id: '/workspace')
+    assert context_backend.filesystem_for_agent(agent) == (fs, '/workspace')
+
+
 def test_discovers_in_backend_and_refuses_symlink_escape(tmp_path):
     from agent.context_backend import discover_backend_files
 
