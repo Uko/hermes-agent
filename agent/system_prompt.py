@@ -765,7 +765,7 @@ def _context_files_part(agent: Any, ctx_len: Optional[int], soul_loaded: bool) -
     backend = (_pb._tenv_read('TERMINAL_ENV') or 'local').strip().lower()
     if backend in _pb._REMOTE_TERMINAL_BACKENDS or _pb._plugin_backend_is_remote(backend):
         from agent.safe_worker_policy import safe_worker_enabled
-        from tools.hosted_tool_policy import host_feature_enabled
+        from tools.context import host_feature_enabled
         if safe_worker_enabled() or not host_feature_enabled('context_files'):
             return []
         task_id = getattr(agent, '_current_task_id', None)

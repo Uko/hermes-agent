@@ -52,7 +52,7 @@ def test_system_filesystem_rejects_fifo_without_waiting(tmp_path):
 def test_real_docker_uses_task_filesystem_not_host(tmp_path, monkeypatch):
     from agent.filesystem import agent_filesystem, system_filesystem
     from tools import file_tools
-    from tools.environments.docker import DockerEnvironment
+    from terminal_backends.docker import DockerEnvironment
     from tools.file_operations import ShellFileOperations
 
     path = tmp_path / 'collision'

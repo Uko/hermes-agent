@@ -1,7 +1,7 @@
 """Backend-native context discovery must never consult the caller's filesystem."""
 from pathlib import Path
 
-from tools.environments.local import LocalEnvironment
+from terminal_backends.local import LocalEnvironment
 from tools.file_operations import ShellFileOperations
 
 
@@ -104,7 +104,7 @@ def test_backend_failure_is_logged_and_reported(monkeypatch, caplog):
 
 def test_backend_read_policy_does_not_resolve_target_on_host(monkeypatch, tmp_path):
     from agent.file_safety import get_read_block_error
-    import tools.environments.sandbox_scope as scope
+    import terminal_backends.hosted_scope as scope
 
     target = tmp_path / 'link'
     target.symlink_to(tmp_path / '.env')
@@ -166,7 +166,7 @@ def test_backend_rejects_symlink_to_protected_project_credential(tmp_path):
 
 
 def test_real_docker_environment_sees_container_only_instruction():
-    from tools.environments.docker import DockerEnvironment
+    from terminal_backends.docker import DockerEnvironment
     from agent.context_backend import discover_backend_files
 
     env = DockerEnvironment(image="hermes-agent-harness:latest", cwd="/workspace", task_id="context-discovery-smoke", network=False, persist_across_processes=False)
@@ -258,7 +258,7 @@ def test_real_docker_task_environment_prompt_and_manifest(monkeypatch):
     from types import SimpleNamespace
     from agent import prompt_builder, system_prompt, context_file_sources
     from tools import file_tools, terminal_tool
-    from tools.environments.docker import DockerEnvironment
+    from terminal_backends.docker import DockerEnvironment
 
     task_id = 'context-test-real-task'
     env = DockerEnvironment(image='hermes-agent-harness:latest', cwd='/workspace', task_id=task_id,

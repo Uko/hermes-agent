@@ -139,7 +139,7 @@ def discover_backend_files(env, cwd):
 def backend_context_allowed(agent):
     """Apply the same task and policy gates to prompt and diagnostic discovery."""
     from agent.safe_worker_policy import safe_worker_enabled
-    from tools.hosted_tool_policy import host_feature_enabled
+    from tools.context import host_feature_enabled
     tools = getattr(agent, 'valid_tool_names', None) or set()
     return bool(
         not safe_worker_enabled()
